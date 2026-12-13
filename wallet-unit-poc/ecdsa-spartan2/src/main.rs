@@ -39,7 +39,7 @@ use ecdsa_spartan2::{
     generate_split_inputs, load_proof, prove_circuit, prove_circuit_with_pk, run_circuit,
     save_keys, serial_bytes_to_hex_trimmed, setup_circuit_keys, setup_circuit_keys_no_save,
     verify_circuit, verify_circuit_with_loaded_data, CertChainCircuit, CertChainRs4096Circuit,
-    CertChainRsa2048, CertChainRsa4096, UserSigRsa2048, PathConfig, RsaKeySize,
+    CertChainRsa2048, CertChainRsa4096, UserSigRsa2048, UserSigTwoRsa2048, PathConfig, RsaKeySize,
     Sha256RsaCircuit, APP_ID_LEN, MAX_CERT_CHAIN_LENGTH,
 };
 use std::{
@@ -342,10 +342,15 @@ fn run_link_verify(command_args: &[String]) -> ! {
         path_config.key_path(cc_vk_file),
     );
 
+    let (us_proof_file, us_vk_file) = if command_args.contains(&"--two-sig".to_string()) {
+        (UserSigTwoRsa2048::PROOF, UserSigTwoRsa2048::VERIFYING_KEY)
+    } else {
+        (UserSigRsa2048::PROOF, UserSigRsa2048::VERIFYING_KEY)
+    };
     info!("Verifying user-sig proof...");
     let ds_public_values = verify_circuit(
-        path_config.artifact_path(UserSigRsa2048::PROOF),
-        path_config.key_path(UserSigRsa2048::VERIFYING_KEY),
+        path_config.artifact_path(us_proof_file),
+        path_config.key_path(us_vk_file),
     );
 
     let pk_commit_a = &cc_public_values[0];
@@ -415,6 +420,7 @@ fn main() {
     match top_command.as_str() {
         "cert-chain" => execute_cert_chain(command.action, command.options),
         "user-sig" => execute_user_sig(command.action, command.options),
+        "user-sig-two" => execute_user_sig_two(command.action, command.options),
         _ => {
             eprintln!("Unknown command '{}'. Use cert-chain or user-sig.", top_command);
             print_usage();
@@ -456,6 +462,18 @@ fn execute_user_sig(action: CircuitAction, options: CommandOptions) {
         process::exit(1);
     }
     execute_rs256_for::<UserSigRsa2048>(action, options);
+}
+
+/// UserSig with two card signatures.
+fn execute_user_sig_two(action: CircuitAction, options: CommandOptions) {
+    if !cfg!(feature = "user_sig_two_rs2048") {
+        eprintln!(
+            "Error: user-sig-two commands require the `user_sig_two_rs2048` feature. \
+             Rebuild with --features user_sig_two_rs2048"
+        );
+        process::exit(1);
+    }
+    execute_rs256_for::<UserSigTwoRsa2048>(action, options);
 }
 
 /// Generic execute — works for any RSA key size.
@@ -612,7 +630,7 @@ fn parse_command(args: &[String]) -> Result<ParsedCommand, String> {
             process::exit(0);
         }
         "cert-chain" => parse_circuit_command(&args[1..]),
-        "user-sig" => parse_circuit_command(&args[1..]),
+        "user-sig" | "user-sig-two" => parse_circuit_command(&args[1..]),
         other => Err(format!("Unknown command '{other}'")),
     }
 }

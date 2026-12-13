@@ -6,6 +6,8 @@ const CERT_CHAIN_RS2048_CIRCUIT_NAME: &str = "certChainRS2048";
 const CERT_CHAIN_RS4096_CIRCUIT_NAME: &str = "certChainRS4096";
 #[cfg(feature = "user_sig_rs2048")]
 const USER_SIG_RS2048_CIRCUIT_NAME: &str = "userSigRS2048";
+#[cfg(feature = "user_sig_two_rs2048")]
+const USER_SIG_TWO_RS2048_CIRCUIT_NAME: &str = "userSigTwoRS2048";
 
 fn is_ios_target(target: &str) -> bool {
     matches!(
@@ -72,6 +74,8 @@ fn main() {
     stage_circuit(&circuits_dir, &staging_dir, CERT_CHAIN_RS4096_CIRCUIT_NAME);
     #[cfg(feature = "user_sig_rs2048")]
     stage_circuit(&circuits_dir, &staging_dir, USER_SIG_RS2048_CIRCUIT_NAME);
+    #[cfg(feature = "user_sig_two_rs2048")]
+    stage_circuit(&circuits_dir, &staging_dir, USER_SIG_TWO_RS2048_CIRCUIT_NAME);
 
     let apple_silicon_mac = target == "aarch64-apple-darwin";
     if apple_silicon_mac {

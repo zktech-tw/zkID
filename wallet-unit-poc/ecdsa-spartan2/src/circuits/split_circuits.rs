@@ -21,6 +21,8 @@ witnesscalc_adapter::witness!(certChainRS2048);
 witnesscalc_adapter::witness!(certChainRS4096);
 #[cfg(feature = "user_sig_rs2048")]
 witnesscalc_adapter::witness!(userSigRS2048);
+#[cfg(feature = "user_sig_two_rs2048")]
+witnesscalc_adapter::witness!(userSigTwoRS2048);
 
 /// RSA-2048 issuer + RSA-2048 user (MOICA-G2).
 #[derive(Debug, Clone, Copy)]
@@ -92,6 +94,32 @@ impl RsaKeySize for UserSigRsa2048 {
         return userSigRS2048_witness(json).map_err(|e| e.to_string());
         #[cfg(not(feature = "user_sig_rs2048"))]
         Err("Feature `user_sig_rs2048` is not enabled".to_string())
+    }
+}
+
+/// UserSig with two card signatures (app_id and a session message) in place of
+/// the `challenge` input. An experiment: not part of the default build.
+#[derive(Debug, Clone, Copy)]
+pub struct UserSigTwoRsa2048;
+
+#[allow(unused_variables)]
+impl RsaKeySize for UserSigTwoRsa2048 {
+    const RSA_K: usize = 17;
+    const CIRCUIT_NAME: &'static str = "user_sig_two_rs2048";
+    const BUILD_NAME: &'static str = "userSigTwoRS2048";
+    // pk_commit, nullifier, app_id_packed, challenge_packed.
+    const NUM_PUBLIC: usize = 4;
+    const PROVING_KEY: &'static str = "user_sig_two_rs2048_proving.key";
+    const VERIFYING_KEY: &'static str = "user_sig_two_rs2048_verifying.key";
+    const PROOF: &'static str = "user_sig_two_rs2048_proof.bin";
+    const WITNESS: &'static str = "user_sig_two_rs2048_witness.bin";
+    const INSTANCE: &'static str = "user_sig_two_rs2048_instance.bin";
+
+    fn generate_witness_bytes(json: &str) -> Result<Vec<u8>, String> {
+        #[cfg(feature = "user_sig_two_rs2048")]
+        return userSigTwoRS2048_witness(json).map_err(|e| e.to_string());
+        #[cfg(not(feature = "user_sig_two_rs2048"))]
+        Err("Feature `user_sig_two_rs2048` is not enabled".to_string())
     }
 }
 

@@ -5,5 +5,5 @@ pub mod types;
 
 pub use split_circuits::{
     CertChainCircuit, CertChainRs4096Circuit, CertChainRsa2048, CertChainRsa4096, UserSigCircuit,
-    UserSigRsa2048,
+    UserSigRsa2048, UserSigTwoRsa2048,
 };

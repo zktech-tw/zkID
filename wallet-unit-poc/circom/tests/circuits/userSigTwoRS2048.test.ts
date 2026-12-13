@@ -1,0 +1,133 @@
+import { WitnessTester } from "circomkit";
+import { circomkit } from "../common";
+import assert from "assert";
+import {
+  generateKeyPairSync,
+  sign as cryptoSign,
+  type KeyObject,
+} from "node:crypto";
+import {
+  bigIntToChunkedBytes,
+  bytesToBigInt,
+} from "@zk-email/helpers/dist/binaryFormat";
+
+const N_BITS = 121;
+const K_LIMBS = 17;
+
+const limbs = (bytes: Buffer): bigint[] =>
+  bigIntToChunkedBytes(bytesToBigInt(bytes), N_BITS, K_LIMBS).map(BigInt);
+
+function makeCard() {
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+  });
+  const modulus = Buffer.from(
+    publicKey.export({ format: "jwk" }).n!,
+    "base64url"
+  );
+  return { privateKey, userPkLimbs: limbs(modulus) };
+}
+
+const sign = (message: Buffer, key: KeyObject): bigint[] =>
+  limbs(cryptoSign("sha256", message, key));
+
+/** The single SHA-256 block of a 31-byte message. */
+function block(message: Buffer): bigint[] {
+  assert.strictEqual(message.length, 31);
+  const out = Buffer.alloc(64);
+  message.copy(out);
+  out[31] = 0x80;
+  out[63] = 0xf8;
+  return [...out].map(BigInt);
+}
+
+const pack = (message: Buffer): bigint =>
+  bytesToBigInt(Buffer.from(message).reverse());
+
+const APP_ID = Buffer.from("test.app.id".padEnd(31, "."));
+const CHALLENGE = Buffer.from("session-challenge".padEnd(31, "#"));
+
+describe("UserSigTwoRSA256 (rs2048)", function () {
+  let circuit: WitnessTester<any, any>;
+  let single: WitnessTester<any, any>;
+  let card: ReturnType<typeof makeCard>;
+  let other: ReturnType<typeof makeCard>;
+  let input: Record<string, any>;
+
+  before(async function () {
+    this.timeout(900_000);
+    card = makeCard();
+    other = makeCard();
+    input = {
+      tbs: block(APP_ID),
+      userRsaSignature: sign(APP_ID, card.privateKey),
+      challengeTbs: block(CHALLENGE),
+      challengeSignature: sign(CHALLENGE, card.privateKey),
+      userPkLimbs: card.userPkLimbs,
+      pkBlind: 123456789n,
+    };
+    circuit = await circomkit.WitnessTester("userSigTwoRS2048", {
+      file: "userSigTwo",
+      template: "UserSigTwoRSA256",
+      params: [121, 17],
+    });
+    // Compiled under its own name to leave userSigRS2048's build alone.
+    single = await circomkit.WitnessTester("userSigTwoReference", {
+      file: "userSig",
+      template: "UserSigRSA256",
+      params: [64, 121, 17],
+    });
+  });
+
+  const rejects = (changes: Record<string, any>) =>
+    assert.rejects(circuit.calculateWitness({ ...input, ...changes }));
+
+  it("accepts two signatures by one card and outputs both messages", async function () {
+    const witness = await circuit.calculateWitness(input);
+    await circuit.expectConstraintPass(witness);
+    // witness[0] is the constant 1, then the outputs in declaration order.
+    assert.strictEqual(witness[3], pack(APP_ID));
+    assert.strictEqual(witness[4], pack(CHALLENGE));
+  });
+
+  it("gives the same pkCommit and nullifier as UserSigRSA256", async function () {
+    const two = await circuit.calculateWitness(input);
+    const one = await single.calculateWitness({
+      tbs: input.tbs,
+      userPkLimbs: input.userPkLimbs,
+      userRsaSignature: input.userRsaSignature,
+      pkBlind: input.pkBlind,
+      challenge: 1n,
+    });
+    assert.strictEqual(two[1], one[1], "pkCommit");
+    assert.strictEqual(two[2], one[2], "nullifier");
+  });
+
+  it("rejects an app_id signature over another message", async function () {
+    await rejects({ userRsaSignature: input.challengeSignature });
+  });
+
+  it("rejects a challenge signature over another message", async function () {
+    await rejects({ challengeSignature: input.userRsaSignature });
+  });
+
+  it("rejects a challenge signature by another card", async function () {
+    await rejects({
+      challengeSignature: sign(CHALLENGE, other.privateKey),
+    });
+  });
+
+  it("rejects a changed challenge", async function () {
+    const changed = Buffer.from(CHALLENGE);
+    changed[0] ^= 1;
+    await rejects({ challengeTbs: block(changed) });
+  });
+
+  it("rejects non-canonical padding on either message", async function () {
+    for (const field of ["tbs", "challengeTbs"] as const) {
+      const padded = [...input[field]];
+      padded[40] = 1n;
+      await rejects({ [field]: padded });
+    }
+  });
+});

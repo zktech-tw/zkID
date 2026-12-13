@@ -60,6 +60,31 @@ Circuit A and Circuit B are linked via `pkCommit`: the verifier checks
    never leaves the card, so the nullifier is deterministic per
    `(card, app_id)` and unforgeable without the card's private key.
 
+### Circuit B′ — UserSig with two signatures (`UserSigTwoRSA256`)
+
+An alternative to Circuit B that drops the `challenge` input and the dummy
+square. The card signs two 31-byte messages with the same key, each as one
+SHA-256 block with the pinned padding of Circuit B:
+
+1. **App id** — as in Circuit B. `appIdPacked` is the message packed
+   little-endian and `nullifier = ChunkedPoseidonP256(userRsaSignature)`, so
+   `nullifier` and `pkCommit` are identical to Circuit B's for the same card,
+   app id and `pkBlind`.
+2. **Session message** — a message the verifier issues for this session. The
+   card's signature over it shows the card was present for this session, in
+   place of the dummy square binding. `challengePacked` is the message packed
+   little-endian.
+
+The verifier MUST check that `appIdPacked` is its own app id and that
+`challengePacked` is the message it issued for this session, and MUST NOT issue
+a session message equal to an app id (the app-id signature is the same for
+every session, so it would then pass as a session signature). The circuit does
+not constrain the kind of either message.
+
+Cost (compiled, `secq256r1`): 442,148 constraints (Circuit B: 225,272), padded
+size 2^19 (2^18). It is not in `compile:all` or the release assets; compile it
+with `yarn compile:userSigTwoRS2048`.
+
 ## Public inputs / outputs
 
 ### Circuit A — CertChain
@@ -85,6 +110,13 @@ Public-value vector layout (in declaration order, outputs first):
 | `appIdPacked`  | public output | `tbs[0..31]` packed little-endian into one field element           |
 
 Public-value vector layout: `[pkCommit, nullifier, appIdPacked, challenge]` — 4 elements.
+
+### Circuit B′ — UserSigTwo
+
+No public inputs. Public outputs, in order:
+`[pkCommit, nullifier, appIdPacked, challengePacked]` — 4 elements, the same
+count and first three meanings as Circuit B. Private: `tbs`, `userRsaSignature`,
+`challengeTbs`, `challengeSignature`, `userPkLimbs`, `pkBlind`.
 
 All other signals (user cert bytes, RSA signatures, SMT proof path,
 `tbs`, `pkBlind`) are private.
